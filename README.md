@@ -1,261 +1,187 @@
-<div align="center">
+# Rift Recap: squad playtime
 
-<img src="docs/social-preview.jpg" alt="Rift Recap" width="900">
+A self-hosted Discord bot that tracks how much time your friends spend playing League of Legends.
 
-# Rift Recap
+Everyone registers their own accounts with `/register`. The bot watches those accounts through the official Riot API and records every game they finish, in every queue. On Sunday evening it posts a summary with how many hours each person played that week, compared with the week before. Anyone can ask for the current numbers with `/playtime`.
 
-**The Discord bot your League squad has been missing.**<br>
-A scoreboard the moment each game ends, LP changes for everyone, funny AI commentary, and daily, weekly and monthly recaps. Self-hosted, around 20 MB of RAM.
+It also keeps everything the original [Rift Recap](https://github.com/Th1nhNg0/rift-recap) does for ranked: a scoreboard image after each ranked game, LP changes, rank reports, streaks and nemeses.
 
-[![Rust](https://img.shields.io/badge/Rust-2024-orange?logo=rust)](https://www.rust-lang.org/)
-[![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)](#docker)
-[![CI](https://github.com/Th1nhNg0/rift-recap/actions/workflows/ci.yml/badge.svg)](https://github.com/Th1nhNg0/rift-recap/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Th1nhNg0/rift-recap?include_prereleases)](https://github.com/Th1nhNg0/rift-recap/releases)
+One Rust binary, one SQLite file, about 20 MB of RAM. No website and no third-party service.
 
-</div>
+## The weekly summary
 
-> **This fork adds playtime tracking for a friend group.** Everyone registers their own accounts with `/register Name#Tag` (up to five each), and every Sunday the bot posts how long each person spent in game that week across every queue (ranked, normals, ARAM, Arena, customs), with fun honours and a comparison with the week before. See [Playtime (this fork)](#playtime-this-fork).
+This is what the Sunday post looks like in Discord. Names are mentions, so they show each member's server name, and nobody gets pinged.
 
-## Contents
+```text
+⏱️ Weekly League time · 01 Dec 2026 – 07 Dec 2026
 
-- [Why](#why) · [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start)
-- [Slash commands](#slash-commands) · [Reports](#reports) · [Configuration](#configuration) · [AI commentary](#ai-commentary)
-- [Run it as a service](#run-it-as-a-service) · [How it works](#how-it-works) · [FAQ](#faq)
-- [Development](#development) · [Contributing](#contributing) · [Legal](#legal)
+5h 49m in game across 10 games · ▲ 3h 49m vs last week
+That's 0.7 eight-hour workdays.
 
-## Why
+🥇 @Alex — 4h 53m · 9 games · 78% W · ▲ 4h 23m
+   ↳ Ranked 3h 45m · ARAM 43m · Arena 25m · Jinx ×7
+🥈 @Sam — 56m · 2 games · 50% W · ▼ 34m
+   ↳ Ranked 38m · ARAM 18m · Lee Sin ×1
 
-You and your friends grind ranked together, then argue about who carried and who fed. Rift Recap settles it: it watches your games through the official Riot API, posts a full scoreboard to Discord within a couple of minutes, shows exactly how many LP each of you won or lost, and, if you want, roasts the worst player in your own voice.
+😇 Didn't play: @Kim
 
-- **No website, no copy-pasting match links.** Games appear in your channel by themselves.
-- **Your server, your data.** One small binary and one SQLite file. No accounts, no tracking, no third-party service.
-- **Built for a friend group**, not for the whole ladder: it tracks the people you pick and compares them with each other.
+Honours
+🏆 Most time · @Alex — 4h 53m
+🦉 Night owl · @Alex — 3 games after midnight
+🐢 Longest game · @Alex — 53m (Ranked)
+📈 Biggest jump · @Alex — +4h 23m
+🎯 Best win rate · @Alex — 78% wins (9 games)
 
-<img src="docs/images/scoreboard-en.webp" alt="Match scoreboard" width="860">
-
-## Features
-
-- **Post-game scoreboard** – one image with splash art of the game's best tracked player, the result, the kill score and gold lead, then a table per team: KDA with kill participation, damage dealt and taken, gold, vision, CS, items, summoner spells and runes. Each team header shows its objectives (dragons, Baron, Herald, towers, inhibitors), average rank and total damage. Images are drawn at 2x and sent as lossy WebP, a few hundred KB each.
-- **LP and rank per game** – Solo/Duo and Flex, with the LP gained or lost beside each tracked player and the rank of all ten players. `MVP`, `ACE` and `WORST` labels sit on the portraits.
-- **Daily, weekly and monthly reports** – a splash-art header with the group's LP, then players who climbed and players who dropped in two blocks, each with record, KDA, damage, CS, vision and an LP-change bar. Weekly and monthly cards add six honours (kills, deaths, damage, farm, vision, win rate), and monthly cards crown an **MVP of the month** with the champion behind it, plus three more honours: longest win streak, nemesis of the month and favourite victim.
-- **Streaks, milestones and nemeses** – short lines under each scoreboard: ranked win and loss streaks, a streak that ends, a new tier, pentakills and a first quadra kill, the 25th, 50th or 100th game on a champion, a personal best, and "lost to Zed again (1–7)" when a champion keeps beating someone. `/nemesis` lists each player's worst matchups.
-- **Optional AI commentary** – a short, funny line per tracked player with a title and emoji, written by any OpenAI-compatible model in the voice *you* define in a `prompt.md`. Custom Discord emojis are supported.
-- **Slash commands** – `/lastgame`, `/rank`, `/players`, `/version` and admin `/config` for channels, roster and on-demand reports.
-- **English and Vietnamese** – messages, images and slash-command descriptions.
-- **Tiny and self-contained** – one Rust binary. SQLite is bundled, fonts are embedded, images are drawn with `resvg`. No browser, Python or Node. A 31 MB Docker image, around 20 MB of RAM when idle and about 45 MB at peak.
-
-## Screenshots
-
-<table>
-<tr>
-<td width="50%"><b>Daily report</b><br><img src="docs/images/report-daily-en.webp" alt="Daily report"></td>
-<td width="50%"><b>Weekly report</b><br><img src="docs/images/report-weekly-en.webp" alt="Weekly report"></td>
-</tr>
-<tr>
-<td colspan="2"><b>Monthly report</b> (the weekly layout plus an MVP of the month, over the calendar month)<br><img src="docs/images/report-monthly-en.webp" alt="Monthly report" width="50%"></td>
-</tr>
-</table>
-
-Everything above is rendered from anonymised sample data. Set `language = "vi"` for Vietnamese output.
-
-### What an AI comment looks like
-
-The scoreboard is posted first, then the commentary is edited into the message text a few seconds later:
-
-> 🔥 **Pixel** — *Furnace Mode*: 17 kills, 10 deaths and 53k damage taken. Everyone was warm, nobody went home.
-> 🛡️ **Mochi** — *Held the Line*: 9/6/15 while soaking 46k damage, and the loudest voice in the lobby.
-> 👀 **Rook** — *Ward Hoarder*: 114 vision score and 2 kills. The map has never been so well lit or the scoreboard so quiet.
->
-> **Key player:** Juniper — 45k damage, the most on the team, in a loss that was decided by six kills.
-
-*(Illustrative text. The tone is entirely controlled by your `prompt.md`.)*
-
-## Quick start
-
-You need three things, whichever way you run it:
-
-- A **Riot API key** from <https://developer.riotgames.com/> with Account-V1, Match-V5 and League-V4. Development keys expire after 24 hours, so register a personal key for a bot that should keep running.
-- A **Discord bot** invited with the `bot` and `applications.commands` scopes. In the channels it posts to it needs **View Channel**, **Send Messages** and **Attach Files**. No administrator rights and no privileged intents; only the `GUILDS` intent is used.
-- The Riot IDs of your friends.
-
-### Docker
-
-```sh
-git clone https://github.com/Th1nhNg0/rift-recap.git && cd rift-recap
-mkdir bot
-cp config.example.toml bot/config.toml
-cp players.example.json bot/players.json
-cp .env.example bot/.env          # then edit all three files
-
-docker compose build
-docker compose run --rm rift-recap --config /bot/config.toml --env-file /bot/.env run --register-commands
-# wait for "Guild tracker commands installed", press Ctrl-C, then:
-docker compose up -d
+In-game time only, not queue or champ select · Europe/Zurich
 ```
 
-The container runs as your user (`UID`/`GID`, default 1000) and keeps the database and artwork cache in `./bot/data`.
+Past 12h 06m, the workday line turns into how many times you could have watched the extended Lord of the Rings trilogy instead.
 
-### Prebuilt binary
+Honours only go out when someone earns them, so a quiet week gets a short list.
 
-Download the static Linux binary from the [latest release](https://github.com/Th1nhNg0/rift-recap/releases/latest) and run it with the same arguments as below. It has no dependencies.
-
-### From source
-
-```sh
-git clone https://github.com/Th1nhNg0/rift-recap.git && cd rift-recap
-cargo build --release --locked        # Rust 1.85+ (2024 edition) and a C compiler for the bundled SQLite
-
-umask 077
-mkdir -p ~/.config/rift-recap
-cp config.example.toml ~/.config/rift-recap/config.toml
-cp players.example.json ~/.config/rift-recap/players.json
-cp .env.example ~/.config/rift-recap/.env
-```
-
-1. `.env` – set `RIOT_API_KEY` and `DISCORD_TOKEN`.
-2. `config.toml` – set `riot.platform` (for example `vn2`, `na1`, `euw1`), `discord.guild_id`, `games_channel_id` and `rank_channel_id`.
-3. `players.json` – your friends' Riot IDs, with an optional display nickname:
-
-   ```json
-   [
-     { "game_name": "Nova", "tag_line": "VN2", "nickname": "Nova" }
-   ]
-   ```
-
-   This file only seeds a *new* database. After that, use `/config addplayer` and `/config removeplayer`.
-
-```sh
-bin=./target/release/rift-recap
-args="--config $HOME/.config/rift-recap/config.toml --env-file $HOME/.config/rift-recap/.env"
-
-$bin $args check                    # validate config and storage, no network
-$bin $args probe                    # read-only check of the Riot key and Discord token
-$bin $args run --register-commands  # first run: also installs the slash commands
-$bin $args run                      # every later start
-```
-
-New players are baselined silently the first time they are seen, so the bot never replays old games. Only games that ended within `catch_up_hours` (default 3) of a sweep are announced.
-
-> **Run only one instance per Discord application and database.** For experiments, use a separate database and `run --no-discord`, which tracks without touching Discord and keeps notifications queued.
-
-## Slash commands
-
-| Command | What it does | Who |
+| Honour | Goes to | Needs |
 |---|---|---|
-| `/lastgame` | Posts the latest scoreboard, with AI commentary when enabled | everyone |
-| `/rank` | Current Solo/Duo and Flex rank of everyone | everyone |
-| `/players` | The tracked roster | everyone (private reply) |
-| `/nemesis [player]` | Each player's three worst enemy champions and favourite victim | everyone |
-| `/version` | Show bot version | everyone |
-| `/config channel` | Set the channel for match results | Manage Server |
-| `/config rankchannel` | Enable, disable or move the report channel | Manage Server |
-| `/config addplayer` | Track an account by `Name#Tag` | Administrator |
-| `/config removeplayer` | Stop tracking an account (with autocomplete) | Administrator |
-| `/config rankreport` | Post a daily, weekly or monthly report now | Manage Server |
+| Most time | The person with the most hours | Any time played |
+| Touched the most grass | The person with the fewest hours who still played | At least 3 people played |
+| Night owl | Most games started between midnight and 5am | 2 or more |
+| Marathon day | The biggest single day | 3 hours or more |
+| Longest game | The longest single game | 35 minutes or more |
+| Biggest jump | The largest increase over last week | 1 hour or more |
+| Best win rate | The highest win rate | 5 games or more |
 
-## Playtime (this fork)
+## Commands
 
-Members register themselves instead of asking an administrator:
+### For everyone
 
-| Command | What it does | Who |
-|---|---|---|
-| `/register riot_id` | Link one of your accounts (up to 5). An account an admin added without an owner is claimed | everyone (private reply) |
-| `/unregister riot_id` | Unlink one of your accounts (autocomplete shows yours) | owner or Administrator |
-| `/accounts [member]` | List the accounts linked to you or to another member | everyone (private reply) |
-| `/playtime [member] [days]` | Time in game over the last 7 days (1–90), the whole squad or one member | everyone |
-| `/config addplayer … member` | Admins can add an account on a friend's behalf | Administrator |
-
-**How time is counted.** Every finished game of a registered account is recorded with its queue, duration, champion and result, whatever the queue. Ranked scoreboards and reports work exactly as upstream. When an account is registered, its games from the last 14 days are imported in the background (one account per sweep, inside a development key's rate limit), so the first summary already has a full week and the week before to compare with. Several accounts of one member count as one person, and a lobby with two of them counts once. The time is `gameDuration` from Match-V5: time in game, not queue or champion select.
-
-**Weekly summary.** With `reports.playtime = true` an embed posts to the report channel with the weekly report (Sundays at `reports.hour:minute`): total squad time with a week-over-week change, a leaderboard with time per mode and most played champion, members who did not play, and honours: most time, touched the most grass, night owl (games started 00:00–05:00), marathon day (3h+), longest game (35 min+), biggest jump (+1h) and best win rate (5+ games). Members are shown by mention, which never pings. Set `reports.daily = false` to keep only the weekly and monthly posts.
-
-`rift-recap playtime --days 7` prints the same summary in the terminal, read-only.
-
-## Reports
-
-The daily report posts every day. Sundays add the weekly report, and the last day of the month posts the monthly and weekly reports alongside the daily one. They follow `reports.hour:minute` (default 23:59 in `reports.timezone`) and go to the channel set with `/config rankchannel`; `/config rankreport` posts one on demand. If the bot was down or restarting at that minute, the report is posted when it is back, up to 12 hours late, and still covers the period up to the scheduled time. Each report is sent as an image, with its text version as a fallback.
-
-
-### MVP of the month
-
-<img src="docs/images/report-mvp-band-en.webp" alt="MVP of the month band: Mochi, MVP of October 2026, 1.12 rating, 54 games and 36 wins" width="860">
-
-The monthly card crowns an MVP above the honours: the player with the highest **rating** over the calendar month, shown with the champion they played most. The rating is the average of five stats, each divided by the group average, then scaled so the eligible squad averages **1.00** — win rate, KDA, damage per game, CS per minute and vision per minute. A 1.12 rating therefore reads as 12% above the group on that mix, and because every number is relative, the scale needs no hand-tuned constants and works for any region or roster size.
-
-Only players with at least **10 games** and at least a fifth of the busiest player's games qualify, so a short lucky streak cannot take the month. Ties go to the player with more games, then to the earlier name, and the MVP also leads the report's text form. Requesting a monthly report before the month ends ranks the month so far.
-
-## Highlights
-
-Up to four lines are posted under each scoreboard, and stay there when the AI commentary is added. The AI also sees them, so it can play on a streak or a nemesis. They come only from games the bot has stored, so they reach back `retention_days` at most and miss games played while the bot was down.
-
-| Line | When |
+| Command | What it does |
 |---|---|
-| 🎉 / 💀 New tier | A ranked game moves a player into a new tier, up or down |
-| 🏆 Pentakill | Every pentakill |
-| 🔥 / 📉 Streak | 3, 5, 7 and 10 ranked wins or losses in a row, then every fifth game. Remakes neither extend nor break a streak |
-| 🧊 / 🌤️ Streak over | A run of 5 or more ends |
-| 😈 Nemesis | A loss on Summoner's Rift to a champion the player has lost to at least 70% of the time over 5+ games |
-| ⚡ First quadra | The first quadra kill on record |
-| 🎖️ Champion games | The 25th, 50th, 100th game on a champion, then every hundredth |
-| 📈 Personal best | Most kills or damage in a game mode, after at least 20 earlier games in it |
+| `/register riot_id` | Link one of your accounts, written as `Name#Tag`. You can link up to five. The reply is private. |
+| `/unregister riot_id` | Unlink one of your accounts. Autocomplete offers your own, or every account for an Administrator. |
+| `/accounts [member]` | List the accounts linked to you, or to another member. Private reply. |
+| `/playtime [member] [days]` | Time in game over the last 7 days, or 1 to 90 days. Leave `member` empty for the whole squad. |
+| `/lastgame` | The latest ranked scoreboard, with AI commentary if it is turned on. |
+| `/rank` | Everyone's current Solo/Duo and Flex rank. |
+| `/players` | Every tracked account and who owns it. Private reply. |
+| `/nemesis [player]` | The three enemy champions each player loses to most, and their favourite victim. |
+| `/version` | The running version. |
 
-`/nemesis` counts every stored ranked game and lists champions with at least 5 games against them. The monthly card adds **Longest win streak** (3+ ranked wins), **Nemesis of the month** (the worst record against one champion, 3+ games) and **Favourite victim** (the best). Turn the lines off with `highlights.enabled = false`.
+### For admins
 
-## Configuration
+`/config` is only visible to members with Manage Server. Adding or removing someone else's account needs Administrator.
 
-Relative paths are resolved against the config file's directory. Unknown keys are rejected so typos fail loudly. See [`config.example.toml`](config.example.toml) for the annotated file.
-
-| Key | Default | Meaning |
+| Command | What it does | Permission |
 |---|---|---|
-| `language` | `vi` | `vi` or `en` for all bot output |
-| `players_file` | `players.json` | Seed roster for a new database |
-| `database` | `data/tracker.db` | SQLite file |
-| `retention_days` | `730` | How long old matches, raw payloads, timelines and snapshots are kept (two years) |
-| `riot.platform` | `vn2` | Riot platform routing value |
-| `riot.history_interval_secs` | `60` | Seconds between match-history sweeps |
-| `riot.catch_up_hours` | `3` | Oldest game that is still announced after downtime |
-| `riot.history_count` | `20` | Recent matches fetched per player per sweep |
-| `riot.request_interval_ms` | `1250` | Minimum gap between Riot requests (fits a development key) |
-| `discord.guild_id` | – | The one server the bot serves |
-| `discord.games_channel_id` | – | Where results are posted |
-| `discord.rank_channel_id` | `0` | Where reports are posted (`0` disables reports) |
-| `reports.enabled`, `monthly`, `timezone`, `hour`, `minute` | on, on, `Asia/Ho_Chi_Minh`, `23`, `59` | Report schedule |
-| `highlights.enabled` | `true` | Streak, milestone and nemesis lines under each scoreboard |
-| `llm.*` | disabled | See below |
+| `/config channel channel` | Set the channel for ranked scoreboards | Manage Server |
+| `/config rankchannel [enabled] [channel]` | Turn scheduled posts on or off, or move them. The weekly playtime summary goes here too. | Manage Server |
+| `/config rankreport period` | Post a daily, weekly or monthly rank report now | Manage Server |
+| `/config addplayer riot_id [nickname] [member]` | Track an account for someone. With `member`, it counts toward that person's playtime. | Administrator |
+| `/config removeplayer riot_id` | Stop tracking any account | Administrator |
 
-Secrets are read only from the environment or the dotenv file you pass with `--env-file`: `RIOT_API_KEY`, `DISCORD_TOKEN` and, optionally, `LLM_API_KEY`.
+If an admin added an account without picking a member, the owner can claim it later with `/register`.
 
-## AI commentary
+## How time is counted
 
-Off by default; the bot works fully without it. To enable it, point it at any OpenAI-compatible chat-completions endpoint:
+- **Every queue counts.** That means ranked, normal Draft, Blind, Quickplay and Swiftplay, ARAM, Arena, customs and rotating modes. TFT doesn't, because Riot serves it from a different API.
+- **Time means time in game.** It is the game length Riot reports in Match-V5. Queue, champion select and the loading screen are not included, so real screen time is a bit higher.
+- **People, not accounts.** All accounts one member registered add up to one person. If two of them sit in the same custom lobby, that game counts once.
+- **Remakes add their few minutes** but don't count as games or affect the win rate.
+- **New accounts bring their history.** When someone registers, the bot imports the account's last 14 days of games in the background, up to 100 games. The first summary already has a full week and a "vs last week" figure. The bot imports one account per minute to stay inside the rate limit.
+- **Downtime is recovered.** Each minute, the bot reads the last 20 games of every account. After a restart it records whatever it missed, as long as nobody played more than 20 games in the meantime.
+- **The window rolls.** The Sunday post covers the 7 days before it, so one week's post picks up where the last one stopped. `/playtime` counts back from the moment you run it.
+- **Comparisons need full data.** The arrow next to someone's time only appears when the bot recorded all their accounts across the earlier period too.
 
-```toml
-[llm]
-enabled = true
-provider = "openrouter"                     # label only; every endpoint speaks OpenAI's format
-model = "openai/gpt-4o-mini"
-base_url = "https://openrouter.ai/api/v1"   # OpenAI, Ollama (http://localhost:11434/v1), a local gateway...
-prompt_file = "prompt.md"                   # optional persona and style
-send_names = false                          # true lets the prompt use inside jokes about your friends
-timeout_secs = 15                           # seconds (up to 600); raise it for slow or reasoning models
-reasoning_effort = "medium"                 # optional: none, minimal, low, medium, high, xhigh, max
+## Ranked features from upstream
+
+Ranked Solo/Duo and Flex games, plus in-house customs with six or more tracked players, still get the full treatment.
+
+<img src="docs/images/scoreboard-en.webp" alt="Ranked scoreboard posted after a game" width="860">
+
+- A scoreboard image after each game, with KDA, damage, gold, vision, items, runes and the LP each tracked player gained or lost.
+- Daily, weekly and monthly rank report cards, with honours and an MVP of the month on the monthly one. The example config turns the daily card off with `reports.daily = false`.
+- Short lines under each scoreboard for win and loss streaks, new tiers, pentakills, a first quadra kill, champion milestones and recurring nemeses.
+- Optional AI commentary through any OpenAI-compatible endpoint, in a voice you write in `prompt.md`.
+
+<img src="docs/images/report-weekly-en.webp" alt="Weekly rank report card" width="560">
+
+The [upstream README](https://github.com/Th1nhNg0/rift-recap#readme) explains the MVP rating, every highlight and the AI commentary settings in detail.
+
+## Setup
+
+You need three things.
+
+1. **A Riot API key** from <https://developer.riotgames.com> that covers Account-V1, Match-V5 and League-V4. A development key works right away but expires after 24 hours. Register a personal key for a bot that keeps running.
+2. **A Discord application with a bot user.** Copy the bot token. Invite it with the `bot` and `applications.commands` scopes and permissions `52224`, which is View Channel, Send Messages, Attach Files and Embed Links:
+   ```text
+   https://discord.com/oauth2/authorize?client_id=YOUR_APP_ID&scope=bot+applications.commands&permissions=52224
+   ```
+   If the channel is private, add the bot to that channel's permissions too. The bot asks for no privileged intents.
+3. **Your server ID and a channel ID.** Turn on Developer Mode in Discord, then right-click the server or channel and copy its ID.
+
+### Build and configure
+
+Rust 1.85 or newer and a C compiler, for the bundled SQLite.
+
+```sh
+git clone https://github.com/Minfey/rift-recap.git && cd rift-recap
+cargo build --release --locked
+
+mkdir -p bot && cd bot
+cp ../target/release/rift-recap .
+cp ../config.example.toml config.toml
+echo '[]' > players.json
+cp ../.env.example .env && chmod 600 .env
 ```
 
-- Put `LLM_API_KEY` in `.env` (not needed for a server on `localhost`).
-- Copy [`prompt.example.md`](prompt.example.md) to `prompt.md` and make it yours. It controls tone and style only; the JSON reply format is enforced by the bot.
-- **Custom emojis:** list Discord emoji codes such as `<:name:123456789012345678>` in the prompt file with a short description of each. The bot only accepts codes it finds there, so the model cannot invent one. Emojis uploaded as *application emojis* work everywhere.
-- The model receives final statistics of all ten players (the other five are context), the last few comments so it avoids repeating itself, and display names only if `send_names = true`. Never Riot IDs, PUUIDs or Discord IDs. That data goes to the provider you choose.
-- **Hermes gateway:** set `provider = "hermes"` and `base_url = "http://127.0.0.1:8642/v1"`. With `model = "hermes-agent"` the gateway's default model answers. To pick one, name it and its upstream provider, e.g. `model = "gpt-6-luna"` with `upstream_provider = "openai-codex"`; `reasoning_effort` is then sent the way Hermes expects it.
-- Commentary is added to the posted scoreboard when it arrives, so a long `timeout_secs` only delays it. Past the timeout the game keeps its scoreboard without commentary.
-- Games without commentary, such as imported history, get theirs the first time someone runs `/lastgame`.
+Put `RIOT_API_KEY` and `DISCORD_TOKEN` in `.env`. In `config.toml`, set `riot.platform` to your region, such as `euw1`, `eun1`, `na1` or `kr`. Then set `discord.guild_id`, `discord.games_channel_id` and `discord.rank_channel_id`. One channel can take both. `players.json` can stay empty, because people register themselves.
 
-## Run it as a service
+```sh
+args="--config config.toml --env-file .env"
+./rift-recap $args check                    # validate the config, no network
+./rift-recap $args probe                    # read-only check of both keys, once one account is tracked
+./rift-recap $args run --register-commands  # first start: installs the slash commands
+./rift-recap $args run                      # every later start
+```
+
+Run `--register-commands` again after an update that adds commands.
+
+### Keep it running
+
+On macOS, a launchd agent restarts the bot after a crash or a reboot. Save this as `~/Library/LaunchAgents/com.example.rift-recap.plist`, with your own paths:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.example.rift-recap</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/you/rift-recap/bot/rift-recap</string>
+    <string>--config</string><string>/Users/you/rift-recap/bot/config.toml</string>
+    <string>--env-file</string><string>/Users/you/rift-recap/bot/.env</string>
+    <string>run</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/you/rift-recap/bot</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>/Users/you/rift-recap/bot/logs/bot.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/rift-recap/bot/logs/bot.err.log</string>
+</dict>
+</plist>
+```
+
+```sh
+mkdir -p ~/rift-recap/bot/logs
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.rift-recap.plist
+launchctl kickstart -k gui/$(id -u)/com.example.rift-recap   # restart, for example after changing .env
+```
+
+On Linux, use a systemd unit:
 
 ```ini
-# /etc/systemd/system/rift-recap.service
 [Unit]
-Description=LoL tracker Discord bot
+Description=Rift Recap Discord bot
 After=network-online.target
 Wants=network-online.target
 
@@ -264,85 +190,97 @@ WorkingDirectory=/opt/rift-recap
 ExecStart=/opt/rift-recap/rift-recap --config /opt/rift-recap/config.toml --env-file /opt/rift-recap/.env run
 Restart=always
 RestartSec=10
-MemoryMax=300M
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-### Updating
+With Docker, put `config.toml`, `players.json` and `.env` in `./bot`. The image builds from this source. Install the commands once, stop it with Ctrl-C after "Guild tracker commands installed", then start it for good:
 
-Tag a release (`git tag v0.3.0 && git push origin v0.3.0`) and GitHub builds, tests and publishes the static binary with a checksum and a build attestation. A small script on your server, [`deploy/rift-recap-update`](deploy/README.md), pulls new releases, verifies them, backs up the database, swaps the binary, restarts the service and rolls back if it does not come up healthy. Nothing logs in to your server and no deployment secret lives on GitHub.
-
-State lives in one SQLite file in WAL mode. To back it up, stop the service or use SQLite's `.backup`. Pending Discord posts are kept in the database and retried, so a restart or an outage loses nothing.
-
-Besides the normalized match, the untouched Riot payload of every stored game is kept gzipped in the same database (`raw_matches`, pruned with `retention_days`), so new statistics can be derived later without refetching or a schema migration. The match timeline (per-minute frames and events such as kills, objectives and item purchases) is kept the same way in `raw_timelines`: it costs one extra Riot request per game, is fetched after the result is queued, and is retried on later sweeps while the game is within `catch_up_hours`.
-
-## How it works
-
-```mermaid
-flowchart LR
-    R[Riot API<br>Match-V5, League-V4] -->|every 30-60 s| T[Tracker]
-    T --> S[(SQLite)]
-    S --> I[Image renderer<br>resvg]
-    S --> L[AI commentary<br>optional]
-    I --> D[Discord]
-    L --> D
+```sh
+docker compose build
+docker compose run --rm rift-recap --config /bot/config.toml --env-file /bot/.env run --register-commands
+docker compose up -d
 ```
 
-The tracker polls match history for your roster and keeps ranked games (Solo/Duo and Flex), plus custom games with more than five roster players in them; every other queue is ignored. In such a custom game all ten players, on both teams, get the scoreboard treatment and a commentary line, but the game stays out of reports, streaks and matchup records. Each kept game is stored together with rank snapshots, and the tracker queues a post in a transactional outbox, so a crash or a Discord outage never loses a result. The renderer draws SVG and rasterises it in-process.
+To update, run `git pull && cargo build --release --locked`, copy the new binary into place and restart. Pending Discord posts wait in the database, so a restart loses nothing. Upstream's release updater in `deploy/` only applies if you publish releases from your own fork.
 
-## FAQ
+## Configuration
 
-**Is this allowed by Riot?** It only uses the official, public API with your own key and respects its rate limits. It does not scrape, inject or read the game client.
+Relative paths resolve against the config file's folder. Unknown keys are an error, so a typo fails at startup. [`config.example.toml`](config.example.toml) has comments for every key and is set up for English, EUW and Zurich time.
 
-**Can it track players on other regions?** Yes, set `riot.platform` (`na1`, `euw1`, `kr`, `vn2`, ...). One bot serves one Discord server and one platform.
+| Key | Default | Meaning |
+|---|---|---|
+| `language` | `vi` | `en` or `vi`, for everything the bot writes |
+| `players_file` | `players.json` | Accounts to start a new database with; ignored afterwards |
+| `database` | `data/tracker.db` | The SQLite file |
+| `retention_days` | `730` | How long games, rank snapshots and playtime are kept |
+| `riot.platform` | `vn2` | Riot platform, such as `euw1`, `eun1`, `na1` or `kr` |
+| `riot.history_interval_secs` | `60` | Seconds between checks of every account's match history |
+| `riot.catch_up_hours` | `3` | A ranked game older than this after downtime gets no scoreboard. Its playtime still counts. |
+| `riot.history_count` | `20` | Recent games read per account per check |
+| `riot.request_interval_ms` | `1250` | Minimum gap between Riot requests. 1250 fits a development or personal key. |
+| `discord.guild_id` | none | The one server the bot serves |
+| `discord.games_channel_id` | none | Where ranked scoreboards go |
+| `discord.rank_channel_id` | `0` | Where reports and the weekly playtime summary go. `0` turns scheduled posts off. |
+| `reports.enabled` | `true` | Turns every scheduled post on or off |
+| `reports.daily` | `true` | The daily rank card |
+| `reports.monthly` | `true` | The monthly rank card, on the last day of the month |
+| `reports.playtime` | `true` | The weekly playtime summary |
+| `reports.timezone` | `Asia/Ho_Chi_Minh` | Time zone for schedules, days and the night-owl hours |
+| `reports.hour`, `reports.minute` | `23`, `59` | When scheduled posts go out. Weekly ones go out on Sundays. |
+| `highlights.enabled` | `true` | Streak, milestone and nemesis lines under scoreboards |
+| `llm.*` | off | AI commentary, see the [upstream README](https://github.com/Th1nhNg0/rift-recap#ai-commentary) |
 
-**Do I need the AI part?** No. It is off by default and the bot is fully useful without it.
+The bot reads secrets only from the environment or the `--env-file` file. These are `RIOT_API_KEY`, `DISCORD_TOKEN` and the optional `LLM_API_KEY`.
 
-**How is the MVP of the month picked?** The best average of win rate, KDA, damage per game, CS per minute and vision per minute, each relative to the squad's own average and scaled so the eligible group averages 1.00. A player needs at least 10 games and a fifth of the busiest player's games. Details in [MVP of the month](#mvp-of-the-month).
+## Command line
 
-**How much does it cost to run?** Next to nothing: about 20 requests per minute to Riot, a few MB of disk, and a 1 vCPU, 256 MB machine is plenty.
+| Command | What it does |
+|---|---|
+| `check` | Validates the config and opens the database. No network. |
+| `probe` | Checks the Riot key and Discord token without writing anything. |
+| `run [--register-commands]` | Runs the bot. `--no-discord` tracks without posting. |
+| `playtime --days 7` | Prints the playtime summary in the terminal. Read-only. |
+| `render-scoreboard`, `render-report --period weekly` | Draws a scoreboard or report card to a WebP file without posting it. |
+| `backfill --since 2026-01-01` | Archives older ranked games quietly, for reports and nemesis records. |
+| `commentary-context` | Prints what the AI commentary model would receive for a game. |
 
-**Why a bot and not a web page?** Your squad is already in Discord. Results show up where you talk, with nothing to open.
+## Data and privacy
+
+Everything stays in one SQLite file on your machine. The bot stores:
+
+- Each tracked account's Riot ID and PUUID, and the Discord user ID of whoever registered it.
+- One playtime row per account per game, with the match ID, queue, start time, length, champion and result.
+- For ranked games and in-house customs, the full match from Riot, its timeline and rank snapshots. These power the scoreboards and reports.
+
+Old data is deleted after `retention_days`. The bot only calls the Riot API, Discord, and the public Data Dragon and Community Dragon sites for champion art. It sends nothing anywhere else unless you turn on AI commentary. That sends match statistics to the provider you configure, and players' display names only if you allow it. Riot IDs and Discord IDs never go to the model.
+
+With ten accounts the bot makes about 20 Riot requests a minute, and requests never come closer together than `request_interval_ms`.
 
 ## Development
 
 ```sh
 cargo build --locked
-cargo test --locked                       # offline; layouts are smoke-tested
-./target/debug/rift-recap --env-file .env render-scoreboard --language all --output data/board.webp
-./target/debug/rift-recap --env-file .env render-report --period weekly --language all --output data/report.webp
-./target/debug/rift-recap --env-file .env render-report --period monthly --language all --output data/report.webp
+cargo test --locked
+./target/debug/rift-recap --config bot/config.toml --env-file bot/.env playtime --days 7
 ```
-
-`render-scoreboard` draws a stored or recent real match to a WebP (add `--post` to also send it to the games channel). `render-report` writes `<stem>-<period>.webp` and a matching `.txt` for a daily, weekly or monthly report — the monthly one includes the MVP band — and `--language all` writes one pair per language. Neither imports matches, touches baselines or calls an LLM.
-
-`backfill --since 2026-01-01` quietly archives every older roster game since that day (in the reports timezone): the match, the raw Riot payload and the timeline. Nothing is posted, commented or added to the outbox, and games inside `catch_up_hours` are left to the running tracker, so it can run next to the bot. It spaces Riot requests by `--interval-ms` (default 2500, slower than the tracker so both fit one API key), waits out rate limits, and can be stopped and run again to resume. `--since` must be within `retention_days`.
 
 | Path | Role |
 |---|---|
-| `src/tracker.rs` | History sweeps, rank snapshots, LP attribution |
+| `src/playtime.rs` | Groups accounts into people, totals time per mode, honours, the weekly embed |
+| `src/tracker.rs` | Match-history checks, playtime recording, the 14-day import, LP per game |
+| `src/discord.rs` | Slash commands, registration, posting to Discord |
+| `src/store.rs` | SQLite storage, including the `playtime` table and the outbox for pending posts |
+| `src/reports.rs` | Rank reports and the Sunday schedule |
 | `src/riot.rs` | Rate-limited Riot client |
-| `src/store.rs` | SQLite storage and the delivery outbox |
-| `src/discord.rs` | Gateway, slash commands, delivery and commentary workers |
-| `src/render.rs`, `src/render_assets.rs` | SVG canvas and rasterisation; Data Dragon artwork cache |
-| `src/scoreboard.rs`, `src/report_card.rs` | Scoreboard and report card layouts |
-| `src/reports.rs` | Report aggregation and the monthly MVP rating |
-| `src/presentation.rs` | Per-match badges, featured player and standout scoring |
-| `src/llm.rs` | Optional commentary client |
-| `src/i18n.rs` | Compile-checked English and Vietnamese catalogue |
+| `src/i18n.rs` | Every message in English and Vietnamese; the compiler checks both exist |
+| `src/scoreboard.rs`, `src/report_card.rs`, `src/render.rs` | Scoreboard and report images |
 
-Artwork (champions, items, objective icons) is fetched from public Data Dragon and Community Dragon URLs at render time and cached next to the database; nothing from Riot is committed. If it cannot be fetched, images fall back to placeholders. No Riot API key is ever sent to those hosts.
+## Credits and license
 
-## Contributing
+This is a fork of [Th1nhNg0/rift-recap](https://github.com/Th1nhNg0/rift-recap), which built the tracker, the ranked scoreboards, the report cards and the AI commentary. The fork adds self-registration, playtime tracking across all queues and the weekly playtime summary.
 
-Issues and pull requests are welcome. Good first areas: more languages in `src/i18n.rs` (every message has one string per language and the compiler checks the catalogue), new report honours, and support for more queues. Please keep the project dependency-light and the binary self-contained.
+The code is under the MIT License in [`LICENSE`](LICENSE). The bundled Be Vietnam Pro fonts in [`assets/fonts`](assets/fonts) use the SIL Open Font License 1.1.
 
-If Rift Recap made your squad's ranked nights more fun, a star helps others find it.
-
-## Legal
-
-Rift Recap is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
-
-The bundled Be Vietnam Pro fonts are licensed under the SIL Open Font License 1.1 ([`assets/fonts`](assets/fonts)). The code is released under the [MIT License](LICENSE).
+Rift Recap isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

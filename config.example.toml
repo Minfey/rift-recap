@@ -1,11 +1,11 @@
 # Relative paths are resolved against this config file's directory.
-players_file = "players.json" # Seeds a NEW database once; afterwards /config addplayer|removeplayer is authoritative.
+players_file = "players.json" # Seeds a NEW database once ("[]" is fine); afterwards members use /register and admins /config addplayer.
 database = "data/tracker.db"
-language = "vi" # vi or en
+language = "en" # en or vi
 retention_days = 730
 
 [riot]
-platform = "vn2"
+platform = "euw1" # euw1, eun1, na1, kr, vn2...
 history_interval_secs = 60
 catch_up_hours = 3
 # Up to 100 recent matches per player per sweep; bounds recovery after downtime.
@@ -21,12 +21,12 @@ rank_channel_id = 0 # Zero disables reports until configured.
 
 [reports]
 enabled = true
-daily = true    # Daily rank report; false keeps only the weekly and monthly ones.
+daily = false   # Daily rank report; false keeps only the weekly and monthly ones.
 monthly = true # Calendar-month report on the last day of each month.
 playtime = true # Weekly time-in-game summary (every queue, per Discord member), posted with the weekly report.
-timezone = "Asia/Ho_Chi_Minh"
-hour = 23
-minute = 59
+timezone = "Europe/Zurich"
+hour = 20 # Weekly posts (playtime summary and rank card) go out on Sundays at this time.
+minute = 0
 
 [highlights]
 # Streak, milestone and nemesis lines under each game's scoreboard.
