@@ -362,8 +362,13 @@ pub async fn scheduler(app: Arc<App>) -> Result<()> {
                 // A late report ends at its slot, so it covers the same window it would have on time.
                 let end = if late <= ON_TIME_SECS { now() } else { at };
                 let mut queued = Vec::new();
-                for period in periods(date, app.cfg.reports.monthly) {
+                let due = periods(date, app.cfg.reports.monthly);
+                for &period in due.iter().filter(|p| **p != Period::Daily || app.cfg.reports.daily) {
                     if let Some(report) = build_at(&app, period, end)? { queued.push((format!("report/{day}/{}", period.key()), notice(report, app.cfg.language))); }
+                }
+                // Time in game counts every queue, so it posts even in a week without ranked games.
+                if app.cfg.reports.playtime && due.contains(&Period::Weekly) && let Some(summary) = crate::playtime::weekly(&app, end)? {
+                    queued.push((format!("playtime/{day}"), Notice::Playtime(summary)));
                 }
                 app.store.schedule_reports(&day, &queued)?;
             }

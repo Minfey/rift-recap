@@ -15,6 +15,10 @@ pub struct Player {
     pub puuid: String,
     #[serde(default)]
     pub baselined: bool,
+    /// Discord user who registered this account with `/register`; 0 when an administrator added it.
+    /// Accounts with the same owner are one person in playtime summaries.
+    #[serde(default)]
+    pub owner: u64,
 }
 impl Player {
     pub fn riot_id(&self) -> String { format!("{}#{}", self.game_name, self.tag_line) }
@@ -211,6 +215,8 @@ pub enum Notice {
     Result(Match),
     /// `report` is absent in notices queued by older versions; they are sent as text.
     Report { text: String, #[serde(default)] report: Option<crate::reports::Report> },
+    /// Time-in-game summary, posted as an embed in the report channel.
+    Playtime(crate::playtime::Summary),
 }
 pub fn n(v: &Value, key: &str) -> i64 { v[key].as_i64().unwrap_or(0) }
 pub fn s(v: &Value, key: &str) -> String { v[key].as_str().unwrap_or("").to_owned() }

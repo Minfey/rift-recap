@@ -21,7 +21,9 @@ rank_channel_id = 0 # Zero disables reports until configured.
 
 [reports]
 enabled = true
+daily = true    # Daily rank report; false keeps only the weekly and monthly ones.
 monthly = true # Calendar-month report on the last day of each month.
+playtime = true # Weekly time-in-game summary (every queue, per Discord member), posted with the weekly report.
 timezone = "Asia/Ho_Chi_Minh"
 hour = 23
 minute = 59

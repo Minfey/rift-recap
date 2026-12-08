@@ -73,6 +73,11 @@ impl Riot {
         let value = self.get(&self.region, &["lol", "match", "v5", "matches", "by-puuid", puuid, "ids"], &[("count", count.to_string())], false).await?;
         serde_json::from_value(value.unwrap_or(Value::Null)).map_err(|_| anyhow::anyhow!("Invalid match history"))
     }
+    /// Up to `count` match IDs of every queue that started at or after `start` (Unix seconds), newest first.
+    pub async fn history_window(&self, puuid: &str, start: i64, count: u8) -> Result<Vec<String>> {
+        let value = self.get(&self.region, &["lol", "match", "v5", "matches", "by-puuid", puuid, "ids"], &[("startTime", start.to_string()), ("count", count.to_string())], false).await?;
+        serde_json::from_value(value.unwrap_or(Value::Null)).map_err(|_| anyhow::anyhow!("Invalid match history"))
+    }
     /// Up to `count` ranked match IDs that started at or after `start` (Unix seconds).
     pub async fn history_since(&self, puuid: &str, start: i64, count: u8) -> Result<Vec<String>> {
         let value = self.get(&self.region, &["lol", "match", "v5", "matches", "by-puuid", puuid, "ids"], &[("type", "ranked".to_string()), ("startTime", start.to_string()), ("count", count.to_string())], false).await?;

@@ -1,4 +1,4 @@
-use crate::model::{Match, Notice, Player, Rank, Snapshot, now};
+use crate::{model::{Match, Notice, Player, Rank, Snapshot, now}, playtime::Row};
 use anyhow::{Context, Result, ensure};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -37,6 +37,8 @@ impl Store {
             CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY,unique_key TEXT UNIQUE,at INTEGER NOT NULL,data TEXT NOT NULL,retry_at INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS messages(game_id TEXT PRIMARY KEY,channel_id TEXT NOT NULL,message_id TEXT NOT NULL,finished INTEGER NOT NULL,at INTEGER NOT NULL);
             DROP TABLE IF EXISTS timelines;
+            CREATE TABLE IF NOT EXISTS playtime(match_id TEXT,puuid TEXT,queue INTEGER NOT NULL,started_at INTEGER NOT NULL,duration INTEGER NOT NULL,champion TEXT NOT NULL,win INTEGER NOT NULL,remake INTEGER NOT NULL,PRIMARY KEY(match_id,puuid));
+            CREATE INDEX IF NOT EXISTS playtime_time ON playtime(started_at);
             PRAGMA user_version=1;
         ")?;
         Ok(Self(Mutex::new(db)))
@@ -47,6 +49,10 @@ impl Store {
     }
     pub fn set(&self, key: &str, value: &str) -> Result<()> {
         self.db()?.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
+        Ok(())
+    }
+    pub fn unset(&self, key: &str) -> Result<()> {
+        self.db()?.execute("DELETE FROM settings WHERE key=?", [key])?;
         Ok(())
     }
     pub fn bind(&self, key: &str, value: &str) -> Result<()> {
@@ -221,6 +227,30 @@ impl Store {
         }
         Ok(())
     }
+    /// Record the time every tracked account spent in one game, whatever the queue. Idempotent.
+    pub fn record_playtime(&self, m: &Match) -> Result<usize> {
+        let mut db = self.db()?; let tx = db.transaction()?;
+        let mut added = 0;
+        for p in m.participants.iter().filter(|p| p.tracked && !p.puuid.is_empty()) {
+            added += tx.execute("INSERT OR IGNORE INTO playtime VALUES(?,?,?,?,?,?,?,?)",
+                params![m.id, p.puuid, m.queue, m.started_at, m.duration, p.champion, p.win, m.remake])?;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+    pub fn has_playtime(&self, match_id: &str, puuid: &str) -> Result<bool> {
+        Ok(self.db()?.query_row("SELECT EXISTS(SELECT 1 FROM playtime WHERE match_id=? AND puuid=?)", params![match_id, puuid], |r| r.get(0))?)
+    }
+    /// Every recorded game that started in `[start, end)`, oldest first.
+    pub fn playtime(&self, start: i64, end: i64) -> Result<Vec<Row>> {
+        let db = self.db()?;
+        let mut q = db.prepare("SELECT match_id,puuid,queue,started_at,duration,champion,win,remake FROM playtime WHERE started_at>=? AND started_at<? ORDER BY started_at,match_id")?;
+        let rows = q.query_map(params![start, end], |r| Ok(Row {
+            match_id: r.get(0)?, puuid: r.get(1)?, queue: r.get(2)?, started_at: r.get(3)?,
+            duration: r.get(4)?, champion: r.get(5)?, win: r.get(6)?, remake: r.get(7)?,
+        }))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
     pub fn queue_report(&self, key: &str, notice: &Notice) -> Result<()> {
         self.db()?.execute("INSERT OR IGNORE INTO outbox(unique_key,at,data) VALUES(?,?,?)", params![key, now(), encode(notice)?])?;
         Ok(())
@@ -283,6 +313,7 @@ impl Store {
         tx.execute("DELETE FROM raw_timelines WHERE ended_at<? OR id NOT IN(SELECT id FROM matches)", [cutoff])?;
         tx.execute("DELETE FROM ranks WHERE at<? AND (puuid,queue,at) NOT IN (SELECT puuid,queue,MAX(at) FROM ranks GROUP BY puuid,queue)", [cutoff])?;
         tx.execute("DELETE FROM baseline WHERE at<?", [cutoff])?;
+        tx.execute("DELETE FROM playtime WHERE started_at<?", [cutoff])?;
         tx.execute("DELETE FROM seen WHERE at<? AND NOT EXISTS(SELECT 1 FROM outbox WHERE unique_key='result/' || seen.id)", [cutoff])?;
         tx.execute("DELETE FROM messages WHERE at<? AND NOT EXISTS(SELECT 1 FROM outbox WHERE unique_key='result/' || messages.game_id)", [cutoff])?;
         tx.execute("DELETE FROM settings WHERE key LIKE 'commentary/%' AND substr(key,12) NOT IN (SELECT id FROM matches)", [])?;
@@ -429,6 +460,22 @@ mod tests {
         store.save_timeline(&game.id, &timeline)?;
         assert_eq!(store.timeline(&game.id)?.unwrap(), timeline);
         assert!(store.missing_timelines(0)?.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn playtime_is_recorded_once_per_tracked_account() -> Result<()> {
+        use crate::model::Participant;
+        let store = Store::open(Path::new(":memory:"))?;
+        let seat = |puuid: &str, tracked| Participant { puuid: puuid.into(), tracked, champion: "Ahri".into(), win: true, ..Default::default() };
+        let game = Match { id: "EUW1_1".into(), queue: 450, started_at: 1000, ended_at: 2200, duration: 1200,
+            participants: vec![seat("a", true), seat("b", true), seat("stranger", false)], ..Default::default() };
+        assert_eq!(store.record_playtime(&game)?, 2);
+        assert_eq!(store.record_playtime(&game)?, 0);
+        assert!(store.has_playtime("EUW1_1", "a")? && !store.has_playtime("EUW1_1", "stranger")?);
+        let rows = store.playtime(1000, 1001)?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].queue, rows[0].duration, rows[0].win, rows[0].remake), (450, 1200, true, false));
+        assert!(store.playtime(1001, 5000)?.is_empty());
         Ok(())
     }
     #[test]

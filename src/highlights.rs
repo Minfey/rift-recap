@@ -348,7 +348,7 @@ mod store_tests {
     #[test]
     fn stored_history_drives_lines_and_monthly_honours() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        store.add_player(&crate::model::Player { game_name: "Lan".into(), tag_line: "VN2".into(), nickname: String::new(), puuid: "me".into(), baselined: true }).unwrap();
+        store.add_player(&crate::model::Player { game_name: "Lan".into(), tag_line: "VN2".into(), nickname: String::new(), puuid: "me".into(), baselined: true, owner: 0 }).unwrap();
         // Two wins, then six losses to Zed.
         let games: Vec<Match> = (0..8).map(|i| game(i, i < 2)).collect();
         for m in &games { store.finish(m).unwrap(); }

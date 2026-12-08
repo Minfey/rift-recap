@@ -15,6 +15,8 @@ A scoreboard the moment each game ends, LP changes for everyone, funny AI commen
 
 </div>
 
+> **This fork adds playtime tracking for a friend group.** Everyone registers their own accounts with `/register Name#Tag` (up to five each), and every Sunday the bot posts how long each person spent in game that week across every queue (ranked, normals, ARAM, Arena, customs), with fun honours and a comparison with the week before. See [Playtime (this fork)](#playtime-this-fork).
+
 ## Contents
 
 - [Why](#why) · [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start)
@@ -151,6 +153,24 @@ New players are baselined silently the first time they are seen, so the bot neve
 | `/config addplayer` | Track an account by `Name#Tag` | Administrator |
 | `/config removeplayer` | Stop tracking an account (with autocomplete) | Administrator |
 | `/config rankreport` | Post a daily, weekly or monthly report now | Manage Server |
+
+## Playtime (this fork)
+
+Members register themselves instead of asking an administrator:
+
+| Command | What it does | Who |
+|---|---|---|
+| `/register riot_id` | Link one of your accounts (up to 5). An account an admin added without an owner is claimed | everyone (private reply) |
+| `/unregister riot_id` | Unlink one of your accounts (autocomplete shows yours) | owner or Administrator |
+| `/accounts [member]` | List the accounts linked to you or to another member | everyone (private reply) |
+| `/playtime [member] [days]` | Time in game over the last 7 days (1–90), the whole squad or one member | everyone |
+| `/config addplayer … member` | Admins can add an account on a friend's behalf | Administrator |
+
+**How time is counted.** Every finished game of a registered account is recorded with its queue, duration, champion and result, whatever the queue. Ranked scoreboards and reports work exactly as upstream. When an account is registered, its games from the last 14 days are imported in the background (one account per sweep, inside a development key's rate limit), so the first summary already has a full week and the week before to compare with. Several accounts of one member count as one person, and a lobby with two of them counts once. The time is `gameDuration` from Match-V5: time in game, not queue or champion select.
+
+**Weekly summary.** With `reports.playtime = true` an embed posts to the report channel with the weekly report (Sundays at `reports.hour:minute`): total squad time with a week-over-week change, a leaderboard with time per mode and most played champion, members who did not play, and honours: most time, touched the most grass, night owl (games started 00:00–05:00), marathon day (3h+), longest game (35 min+), biggest jump (+1h) and best win rate (5+ games). Members are shown by mention, which never pings. Set `reports.daily = false` to keep only the weekly and monthly posts.
+
+`rift-recap playtime --days 7` prints the same summary in the terminal, read-only.
 
 ## Reports
 

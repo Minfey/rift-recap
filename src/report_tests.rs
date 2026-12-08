@@ -32,7 +32,7 @@ fn streamed_reports_match_materialized_windows() {
     let end = 1_711_929_599;
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     for i in 0..4 {
-        store.add_player(&Player { game_name: format!("Player{i}"), tag_line: "TEST".into(), nickname: format!("Nguyễn {i}"), puuid: format!("puuid{i}"), baselined: true }).unwrap();
+        store.add_player(&Player { game_name: format!("Player{i}"), tag_line: "TEST".into(), nickname: format!("Nguyễn {i}"), puuid: format!("puuid{i}"), baselined: true, owner: 0 }).unwrap();
         for queue in [420, 440] {
             if i == 3 { continue; }
             for (at, lp) in [(end - if i == 1 { 5 } else { 32 } * 86400, 35), (end - 60, 40 + i), (end + 1, 99)] {

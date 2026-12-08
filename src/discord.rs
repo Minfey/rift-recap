@@ -1,4 +1,4 @@
-use crate::{App, highlights, i18n::{Lang, Msg}, model::{Match, Notice, now}, presentation as view, render, reports, tracker};
+use crate::{App, highlights, i18n::{Lang, Msg}, model::{Match, Notice, Player, now}, playtime, presentation as view, render, reports, tracker};
 use anyhow::{Result, bail, ensure};
 use serenity::{all::*, async_trait};
 use std::{fmt, sync::Arc, time::Duration};
@@ -54,9 +54,7 @@ impl EventHandler for Handler {
                     let _ = cmd.create_response(&ctx.http, CreateInteractionResponse::Message(CreateInteractionResponseMessage::new().content(lang.t(Msg::WrongGuild)).ephemeral(true).allowed_mentions(mentions()))).await;
                     return;
                 }
-                // Results and ranks are meant for the group (as in the original bot); settings stay private.
-                let public = matches!(cmd.data.name.as_str(), "lastgame" | "rank" | "version" | "nemesis");
-                let deferred = if public { cmd.defer(&ctx.http).await } else { cmd.defer_ephemeral(&ctx.http).await };
+                let deferred = if public(&cmd.data.name) { cmd.defer(&ctx.http).await } else { cmd.defer_ephemeral(&ctx.http).await };
                 if deferred.is_err() { return; }
                 let Ok(_slot) = self.slots.try_acquire() else {
                     let _ = cmd.edit_response(&ctx.http, EditInteractionResponse::new().content(lang.t(Msg::Busy)).allowed_mentions(mentions())).await; return;
@@ -69,12 +67,16 @@ impl EventHandler for Handler {
             }
             Interaction::Autocomplete(cmd) => {
                 if cmd.guild_id.map(|g| g.get()) != Some(self.app.cfg.discord.guild_id) { return; }
-                // Removing players is for administrators; naming one in /nemesis is for everyone.
-                let allowed = cmd.data.name == "nemesis" || cmd.member.as_ref().and_then(|m| m.permissions).is_some_and(|p| p.administrator());
+                // Removing players is for administrators, and members may unregister their own accounts;
+                // naming one in /nemesis is for everyone.
+                let admin = cmd.member.as_ref().and_then(|m| m.permissions).is_some_and(|p| p.administrator());
+                let own = cmd.data.name == "unregister" && !admin;
+                let allowed = matches!(cmd.data.name.as_str(), "nemesis" | "unregister") || admin;
                 let mut response = CreateAutocompleteResponse::new();
                 if let (true, Some(focused)) = (allowed, cmd.data.autocomplete()) {
                     let query = focused.value.to_lowercase();
-                    for id in self.app.store.players().unwrap_or_default().iter().map(|p| p.riot_id()).filter(|id| id.to_lowercase().contains(&query)).take(25) {
+                    let players = self.app.store.players().unwrap_or_default();
+                    for id in players.iter().filter(|p| !own || p.owner == cmd.user.id.get()).map(|p| p.riot_id()).filter(|id| id.to_lowercase().contains(&query)).take(25) {
                         response = response.add_string_choice(id.clone(), id);
                     }
                 }
@@ -84,12 +86,16 @@ impl EventHandler for Handler {
         }
     }
 }
-struct Reply { text: String, file: Option<(String, Vec<u8>)> }
+/// Results, ranks and playtime are meant for the group (as in the original bot); settings and accounts stay private.
+fn public(command: &str) -> bool { matches!(command, "lastgame" | "rank" | "version" | "nemesis" | "playtime") }
+struct Reply { text: String, file: Option<(String, Vec<u8>)>, embed: Option<CreateEmbed> }
 impl Reply {
-    fn text(text: impl Into<String>) -> Self { Self { text: text.into(), file: None } }
+    fn text(text: impl Into<String>) -> Self { Self { text: text.into(), file: None, embed: None } }
+    fn embed(embed: CreateEmbed) -> Self { Self { text: String::new(), file: None, embed: Some(embed) } }
     fn builder(self, lang: Lang) -> EditInteractionResponse {
         let mut builder = EditInteractionResponse::new().allowed_mentions(mentions());
-        if self.text.is_empty() && self.file.is_none() {
+        if let Some(embed) = self.embed { builder = builder.embed(embed); }
+        else if self.text.is_empty() && self.file.is_none() {
             return builder.content(lang.t(Msg::NoData));
         }
         if self.text.encode_utf16().count() > 1900 {
@@ -120,11 +126,14 @@ impl Handler {
                 // Commentary is optional; the text summary only stands in when the image could not be drawn.
                 let text = if text.is_empty() && image.is_none() { view::commentary(&game, lang) } else { text };
                 let text = highlights::join(&text, &highlights);
-                Ok(Reply { text, file: image.map(|data| (format!("scoreboard.{}", render::IMAGE_EXT), data)) })
+                Ok(Reply { text, file: image.map(|data| (format!("scoreboard.{}", render::IMAGE_EXT), data)), embed: None })
             }
             "players" => {
                 let players = self.app.store.players()?;
-                let lines: Vec<String> = players.iter().enumerate().map(|(i, p)| format!("{}. {} · {}", i + 1, view::plain(p.name()), view::plain(&p.riot_id()))).collect();
+                let lines: Vec<String> = players.iter().enumerate().map(|(i, p)| {
+                    let owner = if p.owner != 0 { format!(" · <@{}>", p.owner) } else { String::new() };
+                    format!("{}. {} · {}{owner}", i + 1, view::plain(p.name()), view::plain(&p.riot_id()))
+                }).collect();
                 Ok(Reply::text(format!("{}\n{}", lang.f(Msg::RosterTitle, &[&players.len()]), lines.join("\n"))))
             }
             "nemesis" => {
@@ -144,6 +153,39 @@ impl Handler {
                 Ok(Reply::text(lines.join("\n")))
             }
             "version" => Ok(Reply::text(format!("rift-recap v{}", env!("CARGO_PKG_VERSION")))),
+            "register" => {
+                let name = member_name(cmd, cmd.user.id);
+                Ok(Reply::text(self.add_account(str_opt(opts, "riot_id").unwrap_or(""), "", cmd.user.id.get(), &name, true).await?))
+            }
+            "unregister" => {
+                let id = str_opt(opts, "riot_id").unwrap_or("").trim().to_lowercase();
+                let Some(player) = self.app.store.players()?.into_iter().find(|p| p.riot_id().to_lowercase() == id) else { return Err(deny(lang.t(Msg::PlayerNotTracked))); };
+                let admin = cmd.member.as_ref().and_then(|m| m.permissions).is_some_and(|p| p.administrator());
+                if player.owner != cmd.user.id.get() && !admin { return Err(deny(lang.t(Msg::RegNotYours))); }
+                self.remove_account(&player)?;
+                Ok(Reply::text(lang.f(Msg::RegRemoved, &[&view::plain(&player.riot_id())])))
+            }
+            "accounts" => {
+                let target = user_opt(opts, "member").unwrap_or(cmd.user.id).get();
+                let accounts: Vec<Player> = self.app.store.players()?.into_iter().filter(|p| p.owner == target).collect();
+                if accounts.is_empty() { return Ok(Reply::text(lang.f(Msg::AccountsNone, &[&format!("<@{target}>")]))); }
+                let mut lines = vec![lang.f(Msg::AccountsTitle, &[&format!("<@{target}>")])];
+                for p in &accounts {
+                    let state = if p.puuid.is_empty() { format!(" · {}", lang.t(Msg::AccountUnresolved)) } else { String::new() };
+                    lines.push(format!("• {} ({}){state}", view::plain(&p.riot_id()), view::plain(p.name())));
+                }
+                Ok(Reply::text(lines.join("\n")))
+            }
+            "playtime" => {
+                let days = int_opt(opts, "days").unwrap_or(7).clamp(1, 90);
+                let end = now();
+                let mut summary = playtime::compute(&self.app, end - days * 86400, end, false)?;
+                if let Some(member) = user_opt(opts, "member") {
+                    summary = summary.only(member.get());
+                    if summary.people.is_empty() { return Ok(Reply::text(lang.f(Msg::AccountsNone, &[&format!("<@{member}>")]))); }
+                }
+                Ok(Reply::embed(summary.embed(lang)))
+            }
             "rank" => {
                 let mut lines = Vec::new();
                 for player in self.app.store.players()? {
@@ -187,30 +229,16 @@ impl Handler {
                     }
                     "addplayer" => {
                         if !permissions.administrator() { return Err(deny(lang.t(Msg::AdminRequired))); }
-                        let mut player = tracker::parse_player(str_opt(opts, "riot_id").unwrap_or(""), str_opt(opts, "nickname").unwrap_or(""))
-                            .map_err(|_| deny(lang.t(Msg::BadRiotId)))?;
-                        let roster = self.app.store.players()?;
-                        if roster.len() >= 100 { return Err(deny(lang.t(Msg::RosterFull))); }
-                        if roster.iter().any(|p| p.riot_id().to_lowercase() == player.riot_id().to_lowercase()) { return Err(deny(lang.t(Msg::PlayerExists))); }
-                        let riot = |error: anyhow::Error| { warn!(%error, "Riot lookup for a new player failed"); deny(lang.t(Msg::RiotUnavailable)) };
-                        player.puuid = self.app.riot.resolve(&player).await.map_err(riot)?.ok_or_else(|| deny(lang.t(Msg::PlayerNotFound)))?;
-                        if roster.iter().any(|p| p.puuid == player.puuid) { return Err(deny(lang.t(Msg::PlayerExists))); }
-                        // Baseline before adding, to avoid replaying pre-subscription games.
-                        let ids = self.app.riot.history(&player.puuid, self.app.cfg.riot.history_count).await.map_err(riot)?;
-                        self.app.store.add_player(&player)?;
-                        self.app.store.baseline(&player, &ids)?;
-                        // An immediate snapshot gives the first game and report a known LP baseline.
-                        match self.app.riot.ranks(&player.puuid).await {
-                            Ok(ranks) => for rank in &ranks { self.app.store.snapshot(&player.puuid, rank, now())?; },
-                            Err(error) => warn!(%error, "Initial rank snapshot unavailable; next refresh will retry"),
-                        }
-                        Ok(Reply::text(lang.f(Msg::PlayerAdded, &[&view::plain(&player.riot_id()), &(roster.len() + 1)])))
+                        let owner = user_opt(opts, "member");
+                        let name = owner.map(|o| member_name(cmd, o)).unwrap_or_default();
+                        Ok(Reply::text(self.add_account(str_opt(opts, "riot_id").unwrap_or(""), str_opt(opts, "nickname").unwrap_or(""), owner.map_or(0, UserId::get), &name, false).await?))
                     }
                     "removeplayer" => {
                         if !permissions.administrator() { return Err(deny(lang.t(Msg::AdminRequired))); }
-                        let id = str_opt(opts, "riot_id").unwrap_or("");
-                        if !self.app.store.remove_player(id)? { return Err(deny(lang.t(Msg::PlayerNotTracked))); }
-                        Ok(Reply::text(lang.f(Msg::PlayerRemoved, &[&view::plain(id.trim()), &self.app.store.players()?.len()])))
+                        let id = str_opt(opts, "riot_id").unwrap_or("").trim().to_lowercase();
+                        let Some(player) = self.app.store.players()?.into_iter().find(|p| p.riot_id().to_lowercase() == id) else { return Err(deny(lang.t(Msg::PlayerNotTracked))); };
+                        self.remove_account(&player)?;
+                        Ok(Reply::text(lang.f(Msg::PlayerRemoved, &[&view::plain(&player.riot_id()), &self.app.store.players()?.len()])))
                     }
                     "rankreport" => {
                         let period = str_opt(opts, "period").and_then(reports::Period::parse).unwrap_or(reports::Period::Daily);
@@ -228,6 +256,78 @@ impl Handler {
         }
     }
 }
+impl Handler {
+    /// Track a Riot account for `owner` (0: nobody). Without a nickname, the owner's name is used,
+    /// with the game name added for a second account so ranked cards can tell them apart.
+    async fn add_account(&self, riot_id: &str, nickname: &str, owner: u64, owner_name: &str, limited: bool) -> Result<String> {
+        let lang = self.app.cfg.language;
+        let mut player = tracker::parse_player(riot_id, nickname).map_err(|_| deny(lang.t(Msg::BadRiotId)))?;
+        let roster = self.app.store.players()?;
+        let owned = roster.iter().filter(|p| owner != 0 && p.owner == owner).count();
+        if limited && owned >= playtime::MAX_ACCOUNTS { return Err(deny(lang.f(Msg::RegLimit, &[&playtime::MAX_ACCOUNTS]))); }
+        let key = player.riot_id().to_lowercase();
+        if let Some(existing) = roster.iter().find(|p| p.riot_id().to_lowercase() == key) { return self.claim(existing.clone(), owner, owned); }
+        if roster.len() >= 100 { return Err(deny(lang.t(Msg::RosterFull))); }
+        let riot = |error: anyhow::Error| { warn!(%error, "Riot lookup for a new player failed"); deny(lang.t(Msg::RiotUnavailable)) };
+        player.puuid = self.app.riot.resolve(&player).await.map_err(riot)?.ok_or_else(|| deny(lang.t(Msg::PlayerNotFound)))?;
+        // The same account, tracked under an older Riot ID.
+        if let Some(existing) = roster.iter().find(|p| p.puuid == player.puuid) { return self.claim(existing.clone(), owner, owned); }
+        player.owner = owner;
+        let owner_name = owner_name.trim();
+        if player.nickname.is_empty() && !owner_name.is_empty() {
+            let name = if owned == 0 { owner_name.to_owned() } else { format!("{owner_name} ({})", player.game_name) };
+            player.nickname = name.chars().take(64).collect();
+        }
+        // Baseline before adding, to avoid replaying pre-subscription games.
+        let ids = self.app.riot.history(&player.puuid, self.app.cfg.riot.history_count).await.map_err(riot)?;
+        self.app.store.add_player(&player)?;
+        self.app.store.baseline(&player, &ids)?;
+        // An immediate snapshot gives the first game and report a known LP baseline.
+        match self.app.riot.ranks(&player.puuid).await {
+            Ok(ranks) => for rank in &ranks { self.app.store.snapshot(&player.puuid, rank, now())?; },
+            Err(error) => warn!(%error, "Initial rank snapshot unavailable; next refresh will retry"),
+        }
+        Ok(self.added(&player, owned + 1, roster.len() + 1))
+    }
+    /// An account an administrator added without an owner can be claimed by a member.
+    fn claim(&self, mut existing: Player, owner: u64, owned: usize) -> Result<String> {
+        let lang = self.app.cfg.language;
+        if owner == 0 || existing.owner == owner { return Err(deny(lang.t(Msg::PlayerExists))); }
+        if existing.owner != 0 { return Err(deny(lang.t(Msg::RegTaken))); }
+        existing.owner = owner;
+        self.app.store.update_player(&existing)?;
+        Ok(self.added(&existing, owned + 1, self.app.store.players()?.len()))
+    }
+    fn added(&self, player: &Player, owned: usize, roster: usize) -> String {
+        let lang = self.app.cfg.language;
+        let id = view::plain(&player.riot_id());
+        let mut text = if player.owner == 0 { lang.f(Msg::PlayerAdded, &[&id, &roster]) } else { lang.f(Msg::RegAdded, &[&id, &format!("<@{}>", player.owner), &owned]) };
+        if playtime::synced_from(&self.app.store, &player.puuid).is_none() { text = format!("{text}\n{}", lang.f(Msg::RegImporting, &[&playtime::SYNC_DAYS])); }
+        text
+    }
+    /// Stop tracking an account. Its recorded games stay; a later re-registration imports again.
+    fn remove_account(&self, player: &Player) -> Result<()> {
+        self.app.store.remove_player(&player.riot_id())?;
+        if !player.puuid.is_empty() { self.app.store.unset(&playtime::synced_key(&player.puuid))?; }
+        Ok(())
+    }
+}
+/// The member's server nickname, else their display name, else their username.
+fn member_name(cmd: &CommandInteraction, id: UserId) -> String {
+    if id == cmd.user.id {
+        return cmd.member.as_ref().and_then(|m| m.nick.clone()).or_else(|| cmd.user.global_name.clone()).unwrap_or_else(|| cmd.user.name.clone());
+    }
+    let resolved = &cmd.data.resolved;
+    resolved.members.get(&id).and_then(|m| m.nick.clone())
+        .or_else(|| resolved.users.get(&id).map(|u| u.global_name.clone().unwrap_or_else(|| u.name.clone())))
+        .unwrap_or_default()
+}
+fn user_opt(opts: &[CommandDataOption], name: &str) -> Option<UserId> {
+    opts.iter().find(|o| o.name == name).and_then(|o| if let CommandDataOptionValue::User(id) = o.value { Some(id) } else { None })
+}
+fn int_opt(opts: &[CommandDataOption], name: &str) -> Option<i64> {
+    opts.iter().find(|o| o.name == name).and_then(|o| if let CommandDataOptionValue::Integer(n) = o.value { Some(n) } else { None })
+}
 /// Games against a champion before `/nemesis` lists it.
 const NEMESIS_GAMES: i64 = 5;
 fn str_opt<'a>(opts: &'a [CommandDataOption], name: &str) -> Option<&'a str> {
@@ -239,8 +339,10 @@ fn channel_opt(opts: &[CommandDataOption]) -> Option<u64> {
 
 /// Why a channel cannot receive tracker messages. `Display` is English for logs.
 pub enum ChannelProblem { Unreachable, NotText, MissingPermissions(Permissions) }
-const REQUIRED: [(Permissions, Msg); 3] = [
+const REQUIRED: [(Permissions, Msg); 4] = [
     (Permissions::VIEW_CHANNEL, Msg::PermViewChannel), (Permissions::SEND_MESSAGES, Msg::PermSendMessages), (Permissions::ATTACH_FILES, Msg::PermAttachFiles),
+    // Playtime summaries are embeds, which Discord drops without this permission.
+    (Permissions::EMBED_LINKS, Msg::PermEmbedLinks),
 ];
 impl ChannelProblem {
     fn message(&self, lang: Lang) -> String {
@@ -291,7 +393,7 @@ fn choice(option: CreateCommandOption, value: &str, msg: Msg) -> CreateCommandOp
     option.add_string_choice_localized(Lang::En.t(msg), value, locales)
 }
 pub async fn register(http: &Http, guild: u64) -> Result<()> {
-    use CommandOptionType::{Boolean, Channel, String as Text, SubCommand};
+    use CommandOptionType::{Boolean, Channel, Integer, String as Text, SubCommand, User as Member};
     // Registration runs before the gateway reports the application id, so look it up first.
     http.set_application_id(safe_http(http.get_current_application_info().await)?.id);
     let channel = || option(Channel, "channel", Msg::OptChannel).channel_types(vec![ChannelType::Text, ChannelType::News]);
@@ -300,11 +402,16 @@ pub async fn register(http: &Http, guild: u64) -> Result<()> {
     let config = command("config", Msg::CmdConfig).default_member_permissions(Permissions::MANAGE_GUILD)
         .add_option(option(SubCommand, "channel", Msg::CmdChannel).add_sub_option(channel().required(true)))
         .add_option(option(SubCommand, "rankchannel", Msg::CmdRankchannel).add_sub_option(option(Boolean, "enabled", Msg::OptEnabled)).add_sub_option(channel()))
-        .add_option(option(SubCommand, "addplayer", Msg::CmdAddplayer).add_sub_option(riot_id()).add_sub_option(option(Text, "nickname", Msg::OptNickname).max_length(64)))
+        .add_option(option(SubCommand, "addplayer", Msg::CmdAddplayer).add_sub_option(riot_id()).add_sub_option(option(Text, "nickname", Msg::OptNickname).max_length(64)).add_sub_option(option(Member, "member", Msg::OptOwner)))
         .add_option(option(SubCommand, "removeplayer", Msg::CmdRemoveplayer).add_sub_option(riot_id().set_autocomplete(true)))
         .add_option(option(SubCommand, "rankreport", Msg::CmdRankreport).add_sub_option(period));
     let nemesis = command("nemesis", Msg::CmdNemesis).add_option(option(Text, "player", Msg::OptPlayer).max_length(90).set_autocomplete(true));
-    for command in [command("lastgame", Msg::CmdLastgame), command("rank", Msg::CmdRank), command("players", Msg::CmdPlayers), command("version", Msg::CmdVersion), nemesis, config] {
+    let register = command("register", Msg::CmdRegister).add_option(riot_id());
+    let unregister = command("unregister", Msg::CmdUnregister).add_option(riot_id().set_autocomplete(true));
+    let accounts = command("accounts", Msg::CmdAccounts).add_option(option(Member, "member", Msg::OptMember));
+    let playtime = command("playtime", Msg::CmdPlaytime).add_option(option(Member, "member", Msg::OptMember))
+        .add_option(option(Integer, "days", Msg::OptDays).min_int_value(1).max_int_value(90));
+    for command in [command("lastgame", Msg::CmdLastgame), command("rank", Msg::CmdRank), command("players", Msg::CmdPlayers), command("version", Msg::CmdVersion), nemesis, config, register, unregister, accounts, playtime] {
         safe_http(GuildId::new(guild).create_command(http, command).await)?;
     }
     info!("Guild tracker commands installed; unrelated commands were not cleared");
@@ -356,6 +463,14 @@ async fn deliver(app: &App, http: &Http, delivery: &crate::store::Delivery) -> R
                 None => CreateMessage::new().content(lang.t(Msg::ReportAttached)).add_file(CreateAttachment::bytes(text.as_bytes(), "report.txt")),
             };
             safe_http(ChannelId::new(channel).send_message(http, builder.allowed_mentions(mentions())).await)?;
+            app.store.ack(delivery.id, None)?;
+        }
+        Notice::Playtime(summary) => {
+            // Reports and the weekly summary share the report channel; the game channel stands in for it.
+            let channel = match app.channel(true)? { 0 => app.channel(false)?, id => id };
+            ensure!(channel != 0, "No channel for the playtime summary");
+            // Members are shown by mention, which never pings: no mentions are allowed.
+            safe_http(ChannelId::new(channel).send_message(http, CreateMessage::new().embed(summary.embed(lang)).allowed_mentions(mentions())).await)?;
             app.store.ack(delivery.id, None)?;
         }
     }
@@ -432,11 +547,7 @@ mod tests {
 
     #[test]
     fn command_visibility_matches_specification() {
-        for public in ["lastgame", "rank", "version", "nemesis"] {
-            assert!(matches!(public, "lastgame" | "rank" | "version" | "nemesis"), "{public} should be public");
-        }
-        for private in ["players", "config"] {
-            assert!(!matches!(private, "lastgame" | "rank" | "version" | "nemesis"), "{private} should be private");
-        }
+        for name in ["lastgame", "rank", "version", "nemesis", "playtime"] { assert!(public(name), "{name} should be public"); }
+        for name in ["players", "config", "register", "unregister", "accounts"] { assert!(!public(name), "{name} should be private"); }
     }
 }

@@ -1,4 +1,4 @@
-use crate::{App, highlights, model::{Match, Player, now}, reports};
+use crate::{App, highlights, model::{Match, Player, now}, playtime, reports};
 use anyhow::{Result, bail};
 use serde_json::Value;
 use std::{collections::HashSet, sync::Arc, time::Duration};
@@ -63,6 +63,7 @@ impl Tracker {
             self.history_due = Instant::now() + Duration::from_secs(self.app.cfg.riot.history_interval_secs);
             check("resolve", self.resolve_roster().await);
             check("history", self.history().await);
+            check("playtime", self.sync_playtime().await);
         }
         if Instant::now() >= self.prune_due {
             self.prune_due = Instant::now() + Duration::from_secs(86400);
@@ -111,7 +112,11 @@ impl Tracker {
         for id in candidates {
             match self.app.riot.match_data(&id).await {
                 Ok(Some(value)) => match Match::from_riot(&id, &value, &roster) {
-                    Ok(m) => matches.push((m, value)),
+                    // Playtime counts every queue, so it is recorded before ranked filtering and the catch-up cutoff.
+                    Ok(m) => {
+                        if let Err(error) = self.app.store.record_playtime(&m) { warn!(%error, "Recording playtime failed"); }
+                        matches.push((m, value))
+                    }
                     // Permanent for this payload: never refetch it on every sweep.
                     Err(error) => { warn!(%error, "Match normalization failed; skipping it"); self.app.store.mark_seen(&id)?; }
                 },
@@ -130,6 +135,28 @@ impl Tracker {
             else if let Err(error) = self.app.store.save_raw(&m, &raw) { warn!(%error, "Storing the raw match payload failed"); }
         }
         self.timelines().await
+    }
+    /// Import recent games of one newly added account, so its first playtime summary (and the week
+    /// before, for the comparison) is complete. The tracker baselines new accounts and never fetches
+    /// those games itself. One account per sweep keeps a burst of registrations inside the rate limit;
+    /// an interrupted import resumes on the next sweep without refetching what it already has.
+    async fn sync_playtime(&self) -> Result<()> {
+        let roster = self.app.store.players()?;
+        let Some(player) = roster.iter().find(|p| !p.puuid.is_empty() && playtime::synced_from(&self.app.store, &p.puuid).is_none()) else { return Ok(()) };
+        let since = now() - playtime::SYNC_DAYS * 86400;
+        let ids = self.app.riot.history_window(&player.puuid, since, 100).await?;
+        let mut added = 0;
+        for id in ids {
+            if self.app.store.has_playtime(&id, &player.puuid)? { continue; }
+            let Some(value) = self.app.riot.match_data(&id).await? else { continue };
+            match Match::from_riot(&id, &value, &roster) {
+                Ok(m) => added += self.app.store.record_playtime(&m)?,
+                Err(error) => warn!(%error, "Match normalization failed during playtime import; skipping it"),
+            }
+        }
+        self.app.store.set(&playtime::synced_key(&player.puuid), &since.to_string())?;
+        info!(games = added, "Imported one account's recent playtime");
+        Ok(())
     }
     /// Fetch timelines for recently stored games after their results are queued, so posting is never delayed.
     /// A failed fetch is retried on later sweeps until the game leaves the catch-up window.
@@ -234,7 +261,7 @@ fn before_rank(store: &crate::store::Store, puuid: &str, queue: u16, start: i64,
 
 pub fn parse_player(id: &str, nickname: &str) -> Result<Player> {
     let (name, tag) = id.trim().rsplit_once('#').ok_or_else(|| anyhow::anyhow!("Riot ID must be Name#Tag"))?;
-    let player = Player { game_name: name.trim().into(), tag_line: tag.trim().into(), nickname: nickname.trim().into(), puuid: String::new(), baselined: false };
+    let player = Player { game_name: name.trim().into(), tag_line: tag.trim().into(), nickname: nickname.trim().into(), puuid: String::new(), baselined: false, owner: 0 };
     player.validate()?;
     Ok(player)
 }

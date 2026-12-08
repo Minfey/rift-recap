@@ -5,6 +5,7 @@ mod highlights;
 mod i18n;
 mod llm;
 mod model;
+mod playtime;
 mod presentation;
 mod reports;
 mod render_assets;
@@ -78,6 +79,14 @@ enum Mode {
     CommentaryContext {
         #[arg(long)]
         match_id: Option<String>,
+    },
+    /// Print the time-in-game summary of the last `--days` days from stored games. Read-only.
+    Playtime {
+        #[arg(long, default_value_t = 7)]
+        days: i64,
+        /// vi or en. Defaults to the configured language.
+        #[arg(long)]
+        language: Option<String>,
     },
     /// Quietly archive older roster games (match, raw payload, timeline) without posting anything.
     /// Resumable; games inside the live catch-up window are left to the tracker.
@@ -202,6 +211,13 @@ async fn execute() -> Result<()> {
             let recent = app.store.recent_commentary(&game.id, 6)?;
             let highlights: Vec<String> = highlights::text(&app, &game, app.cfg.language)?.lines().map(str::to_owned).collect();
             println!("{}", llm::context(&game, app.cfg.llm.send_names, &recent, &highlights));
+            Ok(())
+        }
+        Mode::Playtime { days, language } => {
+            ensure!((1..=365).contains(&days), "--days must be 1..365");
+            let end = crate::model::now();
+            let summary = playtime::compute(&app, end - days * 86400, end, false)?;
+            for lang in languages(&app, language.as_deref())? { println!("{}\n", summary.text(lang)); }
             Ok(())
         }
         Mode::Backfill { since, interval_ms } => {

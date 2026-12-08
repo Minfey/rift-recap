@@ -214,6 +214,53 @@ catalog! {
     PermViewChannel: "Xem kênh", "View Channel";
     PermSendMessages: "Gửi tin nhắn", "Send Messages";
     PermAttachFiles: "Đính kèm tập tin", "Attach Files";
+    PermEmbedLinks: "Nhúng liên kết", "Embed Links";
+
+    // Self-registration
+    RegAdded: "Đã liên kết {} với {} ({} tài khoản).", "Linked {} to {} ({} account(s)).";
+    RegImporting: "Đang nhập các trận trong {} ngày qua; /playtime sẽ đầy đủ sau vài phút.", "Importing games from the last {} days; /playtime will be complete in a few minutes.";
+    RegLimit: "Mỗi người tối đa {} tài khoản.", "You can register at most {} accounts.";
+    RegTaken: "Tài khoản này đã được người khác đăng ký.", "Someone else already registered this account.";
+    RegNotYours: "Bạn chỉ có thể hủy tài khoản của chính mình.", "You can only remove your own accounts.";
+    RegRemoved: "Đã hủy liên kết {}.", "Unlinked {}.";
+    AccountsNone: "{} chưa đăng ký tài khoản nào. Dùng /register Tên#Tag.", "{} has no registered accounts. Use /register Name#Tag.";
+    AccountsTitle: "Tài khoản của {}:", "Accounts of {}:";
+    CmdRegister: "Đăng ký tài khoản LoL của bạn để được theo dõi", "Register your League account for tracking";
+    CmdUnregister: "Hủy đăng ký một tài khoản của bạn", "Remove one of your registered accounts";
+    CmdAccounts: "Xem các tài khoản đã đăng ký", "List registered League accounts";
+    CmdPlaytime: "Thời gian chơi LoL của nhóm", "Time the squad spent in League";
+    OptMember: "Thành viên (không bắt buộc)", "Optional server member";
+    OptOwner: "Thành viên sở hữu tài khoản (không bắt buộc)", "Member who owns the account (optional)";
+    OptDays: "Số ngày gần nhất (mặc định 7)", "Number of recent days (default 7)";
+
+    // Playtime summaries
+    PtTitle: "⏱️ Thời gian chơi · {}", "⏱️ League time · {}";
+    PtTitleWeekly: "⏱️ Thời gian chơi trong tuần · {}", "⏱️ Weekly League time · {}";
+    PtTotal: "**{}** trong trận qua **{}** trận", "**{}** in game across **{}** games";
+    PtVsLastWeek: "{} so với tuần trước", "{} vs last week";
+    PtVsBefore: "{} so với {} ngày trước đó", "{} vs the {} days before";
+    PtLotr: "Bằng {} lần xem trọn bộ Chúa tể những chiếc nhẫn bản mở rộng.", "That's {}× the extended Lord of the Rings trilogy.";
+    PtWorkdays: "Tương đương {} ngày làm việc 8 tiếng.", "That's {} eight-hour workdays.";
+    PtNobody: "Không ai chơi trong khoảng thời gian này. Đáng ngờ.", "Nobody played in this window. Suspicious.";
+    PtGames: "{} trận · {}% thắng", "{} games · {}% W";
+    PtIdle: "😇 Không chơi: {}", "😇 Didn't play: {}";
+    PtFooter: "Chỉ tính thời gian trong trận, không gồm hàng chờ và chọn tướng · {}", "In-game time only, not queue or champ select · {}";
+    PtAwMost: "🏆 Cày nhiều nhất", "🏆 Most time";
+    PtAwGrass: "🌱 Chạm cỏ nhiều nhất", "🌱 Touched the most grass";
+    PtAwNight: "🦉 Cú đêm", "🦉 Night owl";
+    PtFmtNight: "{} trận sau nửa đêm", "{} games after midnight";
+    PtAwMarathon: "📅 Ngày cày dài nhất", "📅 Marathon day";
+    PtFmtOn: "{} ngày {}", "{} on {}";
+    PtDayFormat: "%d/%m", "%A %-d %b";
+    PtAwLongest: "🐢 Trận dài nhất", "🐢 Longest game";
+    PtAwJump: "📈 Tăng mạnh nhất", "📈 Biggest jump";
+    PtAwWinRate: "🎯 Tỷ lệ thắng cao nhất", "🎯 Best win rate";
+    PtRanked: "Xếp hạng", "Ranked";
+    PtNormal: "Thường", "Normal";
+    PtAram: "ARAM", "ARAM";
+    PtArena: "Đấu Trường", "Arena";
+    PtCustom: "Tùy chọn", "Custom";
+    PtOther: "Khác", "Other";
 
     // Slash-command descriptions (English is Discord's default; others are localizations)
     CmdLastgame: "Xem trận gần nhất", "Most recent tracked match";
